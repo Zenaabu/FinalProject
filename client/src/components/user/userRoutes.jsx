@@ -12,6 +12,7 @@ import UserHome from "./UserHome/UserHome";
 import CourseCatalog from "./courses/CourseCatalog";
 import EnrollReturn from "./courses/EnrollReturn";
 import MyRegistrations from "./courses/MyRegistrations";
+import VolumeCalculatorPage from "../landing/volumeCalculator/VolumeCalculatorPage";
 
 export const userRoutes = (
   <Route
@@ -27,5 +28,8 @@ export const userRoutes = (
     <Route path="courses/:course_id/paypal/return" element={<EnrollReturn />} />
     <Route path="my-courses" element={<MyRegistrations />} />
     <Route path="profile" element={<UserProfilePage />} />
+    {/* same calculator as the public /volume-calculator, but rendered inside
+        UserLayout so the user header stays and they never leave the portal */}
+    <Route path="volume-calculator" element={<VolumeCalculatorPage />} />
   </Route>
 );

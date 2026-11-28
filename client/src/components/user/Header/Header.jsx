@@ -43,7 +43,9 @@ function Header() {
         </span>
 
         <div className={styles.topRight}>
-          <Link to="/volume-calculator" className={styles.volumeLink}>
+          {/* the portal's own copy of the calculator, so the user stays
+              inside the user area instead of landing on the public site */}
+          <Link to="/user/volume-calculator" className={styles.volumeLink}>
             <img
               src={surfboardIcon}
               alt=""

@@ -25,7 +25,7 @@ function CustomTooltip({ active, payload }) {
     <div className={styles.tooltip}>
       <div className={styles.tooltipLabel}>{row.month_label}</div>
       <div className={styles.tooltipValue}>
-        {row.registrations} registration{row.registrations === 1 ? "" : "s"}
+        {row.registrations} course enrollment{row.registrations === 1 ? "" : "s"}
       </div>
       {row.isPeak && <div className={styles.tooltipSub}>Peak month</div>}
     </div>
@@ -63,7 +63,7 @@ function SeasonalityChart({ startDate, endDate }) {
       <div className={styles.cardHeader}>
         <div>
           <h2 className={styles.title}>Busiest Time of Year</h2>
-          <span className={styles.period}>Selected period &middot; registrations by month</span>
+          <span className={styles.period}>Selected period &middot; course enrollments by month (paid)</span>
         </div>
         {hasData && data.peakLabels.length > 0 && (
           <div className={styles.peakBadge}>
@@ -100,7 +100,7 @@ function SeasonalityChart({ startDate, endDate }) {
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className={styles.loading}>No registrations in this period</div>
+            <div className={styles.loading}>No course enrollments in this period</div>
           )
         ) : (
           <div className={styles.loading}>Loading…</div>
