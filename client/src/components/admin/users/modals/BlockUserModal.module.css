@@ -91,6 +91,70 @@
   color: #dc2626;
 }
 
+/* Wider card when listing an instructor's courses */
+.modalWide {
+  max-width: 480px;
+}
+
+/* ── Teaching commitments list ───────────────────────────────────────────── */
+.commitments {
+  text-align: left;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0.9rem 0;
+  padding: 0.75rem;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+}
+
+.listTitle {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #991b1b;
+  margin: 0 0 0.4rem;
+}
+
+.listTitle:not(:first-child) {
+  margin-top: 0.8rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.5rem 0.65rem;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.itemName {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.itemMeta {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.btnAction:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* ── Footer buttons ──────────────────────────────────────────────────────── */
 .footer {
   display: flex;

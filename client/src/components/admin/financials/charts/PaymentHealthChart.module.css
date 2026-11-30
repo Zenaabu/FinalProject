@@ -126,12 +126,7 @@
   color: #dc2626;
 }
 
-.chipAbandoned {
-  background: rgba(245, 158, 11, 0.12);
-  color: #b45309;
-}
-
-.chipProgress {
-  background: rgba(100, 116, 139, 0.1);
-  color: #64748b;
+.chipApproved {
+  background: rgba(22, 163, 74, 0.1);
+  color: #16a34a;
 }

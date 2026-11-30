@@ -11,6 +11,8 @@ const { requireLogin, requireAdmin } = require("../validations/authValidation");
 const {
   validateRoleUpdate,
   validateBlockedStatus,
+  validateInstructorBlockConfirmed,
+  loadTeachingCommitments,
   validateVideoUpload,
   validateConstraintExists,
   validateConstraintStatusValue,
@@ -64,7 +66,30 @@ router.put(
   },
 );
 
+// GET what an instructor still has to teach — their running/upcoming active
+// courses and the upcoming lessons they cover as a substitute. The Block User
+// pop-up reads this so the admin sees what they'd leave without a teacher
+// before confirming.
+// url: /api/admin/users/:user_id/teaching-commitments
+router.get(
+  "/users/:user_id/teaching-commitments",
+  requireLogin,
+  requireAdmin,
+  checkUserExists,
+  (req, res) => {
+    loadTeachingCommitments(req.params.user_id, (err, commitments) => {
+      if (err) {
+        return res.status(500).json({ success: false, message: err.message });
+      }
+      res.json({ success: true, ...commitments });
+    });
+  },
+);
+
 // PUT user blocked status
+// body: { is_blocked, confirm_teaching_commitments? } — the second is required
+// when blocking an instructor who still teaches (see
+// validateInstructorBlockConfirmed)
 // url: /api/admin/users/:user_id/block
 router.put(
   "/users/:user_id/block",
@@ -72,6 +97,7 @@ router.put(
   requireAdmin,
   validateBlockedStatus,
   checkUserExists,
+  validateInstructorBlockConfirmed,
   (req, res) => {
     const { user_id } = req.params;
     const { is_blocked } = req.body;
@@ -304,32 +330,63 @@ router.post(
   },
 );
 
-// GET all instructors (users with role = 'instructor') — optionally scoped
-// to a set of specific dates with ?lesson_dates=YYYY-MM-DD,YYYY-MM-DD,...
-// (typically the lesson dates entered so far for a new course), in which
-// case instructors with an approved time-off constraint covering any one of
-// those exact dates are left out
+// GET all instructors (users with role = 'instructor')
 // url: /api/admin/instructors
 router.get("/instructors", requireLogin, requireAdmin, (req, res) => {
-  const { lesson_dates } = req.query;
-
-  const handleResult = (err, rows) => {
+  adminQ.getInstructors((err, rows) => {
     if (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
     res.json({ success: true, instructors: rows });
-  };
-
-  if (lesson_dates) {
-    const dates = lesson_dates
-      .split(",")
-      .map((d) => d.trim())
-      .filter(Boolean);
-    adminQ.getInstructorsAvailableForDates(dates, handleResult);
-  } else {
-    adminQ.getInstructors(handleResult);
-  }
+  });
 });
+
+// GET the instructors who can be assigned to a NEW course with these lessons:
+// not blocked, not on approved vacation on any lesson date, and not already
+// teaching (owner or substitute) a lesson overlapping any lesson's date+time
+// — the same instructor checks POST /api/courses runs, so the create-course
+// dropdown only lists choices that will actually be accepted.
+// ?lessons is a JSON array of { lesson_date, start_time?, end_time? } —
+// the rows filled in so far. Malformed entries (or a missing/invalid param)
+// are simply ignored, since this is a read-only filter, not the real check.
+// url: /api/admin/instructors/available-for-course?lessons=[{"lesson_date":"2026-12-01","start_time":"10:00","end_time":"12:00"}]
+const LESSON_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const LESSON_TIME_RE = /^\d{2}:\d{2}(:\d{2})?$/;
+
+router.get(
+  "/instructors/available-for-course",
+  requireLogin,
+  requireAdmin,
+  (req, res) => {
+    let raw = [];
+    try {
+      raw = JSON.parse(req.query.lessons || "[]");
+    } catch {
+      raw = [];
+    }
+
+    const lessons = (Array.isArray(raw) ? raw : [])
+      .filter((l) => l && LESSON_DATE_RE.test(l.lesson_date))
+      .map((l) => {
+        const hasTimes =
+          LESSON_TIME_RE.test(l.start_time) &&
+          LESSON_TIME_RE.test(l.end_time) &&
+          l.start_time < l.end_time;
+        return {
+          lesson_date: l.lesson_date,
+          start_time: hasTimes ? l.start_time : null,
+          end_time: hasTimes ? l.end_time : null,
+        };
+      });
+
+    adminQ.getInstructorsAvailableForLessons(lessons, (err, rows) => {
+      if (err) {
+        return res.status(500).json({ success: false, message: err.message });
+      }
+      res.json({ success: true, instructors: rows });
+    });
+  },
+);
 
 // GET instructors free to substitute a specific lesson slot — excludes the
 // lesson's own instructor and anyone already teaching/substituting another

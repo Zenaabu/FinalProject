@@ -8,6 +8,7 @@ const {
 } = require("../validations/usersValidations");
 const {
   isInstructor,
+  validateInstructorNotBlocked,
   validateAddCourse,
   validateLessonsDetails,
   validateDuplicateCourse,
@@ -301,6 +302,7 @@ router.post(
   requireLogin,
   requireAdmin,
   isInstructor,
+  validateInstructorNotBlocked,
   validateAddCourse,
   validateLessonsDetails,
   validateDuplicateCourse,

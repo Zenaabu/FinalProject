@@ -4,11 +4,8 @@
 // separate drop-off breakdown — admin feedback was that it was hard to read
 // at a glance. Replaced with just two bars: Approved vs. Not Approved, so the
 // first thing you see answers "is something wrong with payments right now".
-// The three reasons behind "Not Approved" (failed / abandoned / in progress)
-// stay as chips underneath — that's what tells the admin whether a spike is
-// an actual problem (failed = something broke, e.g. PayPal/API trouble) or
-// not (abandoned = a customer just didn't finish; in progress = still being
-// completed as of this moment, not stuck).
+// The chips underneath mirror the two bars (approved / not approved) so the
+// legend always matches what's drawn.
 // ──────────────────────────────────────────────────────────────────────────────
 
 import { useState, useEffect } from "react";
@@ -22,7 +19,7 @@ import {
   LabelList,
   ResponsiveContainer,
 } from "recharts";
-import { XCircle, Clock, Timer } from "lucide-react";
+import { XCircle, CheckCircle } from "lucide-react";
 import styles from "./PaymentHealthChart.module.css";
 
 const STATUS_COLORS = { approved: "#16a34a", not_approved: "#dc2626" };
@@ -88,6 +85,8 @@ function PaymentHealthChart({ startDate, endDate }) {
   }, [startDate, endDate]);
 
   const started = data ? data.health.reduce((sum, row) => sum + row.count, 0) : 0;
+  const countFor = (status) =>
+    data?.health.find((row) => row.status === status)?.count ?? 0;
 
   return (
     <div className={styles.card}>
@@ -138,19 +137,15 @@ function PaymentHealthChart({ startDate, endDate }) {
                 </BarChart>
               </ResponsiveContainer>
 
-              {/* ── Why "Not Approved"? ───────────────────────────────── */}
+              {/* ── Legend chips: one per bar ─────────────────────────── */}
               <div className={styles.breakdown}>
+                <div className={`${styles.chip} ${styles.chipApproved}`}>
+                  <CheckCircle size={14} />
+                  <span>{countFor("approved")} approved</span>
+                </div>
                 <div className={`${styles.chip} ${styles.chipFailed}`}>
                   <XCircle size={14} />
-                  <span>{data.breakdown.failed} failed</span>
-                </div>
-                <div className={`${styles.chip} ${styles.chipAbandoned}`}>
-                  <Clock size={14} />
-                  <span>{data.breakdown.abandoned} abandoned</span>
-                </div>
-                <div className={`${styles.chip} ${styles.chipProgress}`}>
-                  <Timer size={14} />
-                  <span>{data.breakdown.in_progress} in progress</span>
+                  <span>{countFor("not_approved")} not approved</span>
                 </div>
               </div>
             </>

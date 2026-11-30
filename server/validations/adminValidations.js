@@ -96,6 +96,74 @@ function validateBlockedStatus(req, res, next) {
   next();
 }
 
+// a helper that gets an instructor's user_id and collects everything they
+// still have to teach: their own running/upcoming active courses and the
+// upcoming lessons they cover as a substitute.
+// cb(err, { courses, substitute_lessons })
+function loadTeachingCommitments(user_id, cb) {
+  adminQ.getInstructorCommittedCourses(user_id, (err, courses) => {
+    if (err) return cb(err);
+
+    adminQ.getInstructorSubstituteLessons(user_id, (err2, substituteLessons) => {
+      if (err2) return cb(err2);
+
+      cb(null, {
+        courses: courses.map((c) => ({
+          ...c,
+          upcoming_lessons: Number(c.upcoming_lessons),
+          enrolled: Number(c.enrolled),
+        })),
+        substitute_lessons: substituteLessons,
+      });
+    });
+  });
+}
+
+// a middleware for PUT /users/:user_id/block — blocking an instructor locks
+// them out of their own interface (they can no longer see their schedule or
+// take attendance), so if they still teach anything the admin has to confirm
+// explicitly with { confirm_teaching_commitments: true }. Without it, the
+// request is refused with 409 and the list of courses/lessons affected, so
+// the client can show the admin what they'd be leaving without a teacher.
+// Unblocking, or blocking someone with nothing left to teach, passes through.
+function validateInstructorBlockConfirmed(req, res, next) {
+  const { user_id } = req.params;
+  const { is_blocked, confirm_teaching_commitments } = req.body;
+
+  const isBlocking = is_blocked === true || is_blocked === 1;
+  if (!isBlocking) return next();
+
+  userQ.findUserById(user_id, (err, rows) => {
+    if (err) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+
+    if (rows.length === 0 || rows[0].role !== "instructor") return next();
+
+    loadTeachingCommitments(user_id, (err2, commitments) => {
+      if (err2) {
+        return res.status(500).json({ success: false, message: err2.message });
+      }
+
+      const hasCommitments =
+        commitments.courses.length > 0 ||
+        commitments.substitute_lessons.length > 0;
+
+      if (hasCommitments && confirm_teaching_commitments !== true) {
+        return res.status(409).json({
+          success: false,
+          requires_confirmation: true,
+          message:
+            "This instructor still has courses or lessons to teach. Confirm to block them anyway.",
+          ...commitments,
+        });
+      }
+
+      next();
+    });
+  });
+}
+
 // a middleware that validates the video upload
 function validateVideoUpload(req, res, next) {
   const { title, description } = req.body;
@@ -344,6 +412,29 @@ function isInstructor(req, res, next) {
       return res.status(409).json({
         success: false,
         message: "The user is not an instructor!",
+      });
+    }
+
+    next();
+  });
+}
+
+// a middleware that refuses to assign a BLOCKED instructor to a new course —
+// they can't log in, so they could never see the course's lessons or take
+// attendance. Runs after isInstructor, so the user is known to exist.
+function validateInstructorNotBlocked(req, res, next) {
+  const { user_id } = req.body;
+
+  userQ.findUserById(user_id, (err, rows) => {
+    if (err) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+
+    if (rows.length > 0 && rows[0].is_blocked) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This instructor is blocked and can't be assigned to a course. Unblock them first or choose another instructor.",
       });
     }
 
@@ -1433,6 +1524,8 @@ function validateSubstituteInstructor(req, res, next) {
 module.exports = {
   validateRoleUpdate,
   validateBlockedStatus,
+  validateInstructorBlockConfirmed,
+  loadTeachingCommitments,
   validateVideoUpload,
   validateAddCourse,
   validateLessonsDetails,
@@ -1440,6 +1533,7 @@ module.exports = {
   validateInstructorLessonConflict,
   validateInstructorAvoidsApprovedConstraints,
   isInstructor,
+  validateInstructorNotBlocked,
   validateCourseExistsAndCanAddLessons,
   validateAddLessonsToExistingCourse,
   validateInstructorLessonConflictForExistingCourse,

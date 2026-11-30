@@ -101,61 +101,85 @@ function CourseCreateForm({ instructors = [], onCancel, onCreated }) {
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  // ── Instructors available for the lesson dates entered so far ────────────
-  // null until at least one lesson row has a date — the unfiltered
-  // `instructors` prop is shown until then, since there's nothing to filter
-  // against yet. Deliberately keyed off the actual lesson dates rather than
-  // start_date/end_date: an instructor's approved vacation should only rule
-  // them out if a lesson is actually scheduled inside it, not just because
-  // the vacation happens to fall somewhere inside the course's overall span.
+  // ── Instructors who can actually take this course ───────────────────────
+  // GET /api/admin/instructors/available-for-course runs the same instructor
+  // checks as POST /api/courses, so every name in the dropdown will be
+  // accepted on Create:
+  //   - not blocked
+  //   - no approved vacation on any lesson date (checked per lesson date,
+  //     not the course's start/end span — a vacation only matters if a
+  //     lesson actually falls inside it)
+  //   - no other lesson (own course or substitute) overlapping any lesson's
+  //     date + time
+  // Fetched even before any lesson is filled in, so blocked instructors are
+  // never offered. `instructors` (the unfiltered prop) is only a fallback if
+  // the request fails — the server still refuses an invalid pick.
   const [availableInstructors, setAvailableInstructors] = useState(null);
-  const [filteringInstructors, setFilteringInstructors] = useState(false);
+  const [filteringInstructors, setFilteringInstructors] = useState(true);
 
-  const lessonDatesKey = [...new Set(lessons.map((l) => l.lesson_date))]
-    .filter(Boolean)
-    .sort()
-    .join(",");
+  // only rows with a date matter; the key changes whenever a date or time
+  // does, which is exactly when availability has to be re-checked
+  const lessonSlots = lessons
+    .filter((l) => l.lesson_date)
+    .map((l) => ({
+      lesson_date: l.lesson_date,
+      start_time: l.start_time,
+      end_time: l.end_time,
+    }));
+  const lessonSlotsKey = JSON.stringify(lessonSlots);
 
   useEffect(() => {
-    if (!lessonDatesKey) {
-      setAvailableInstructors(null);
-      return;
-    }
-
+    let cancelled = false;
     setFilteringInstructors(true);
-    fetch(`/api/admin/instructors?lesson_dates=${lessonDatesKey}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) setAvailableInstructors(data.instructors);
-      })
-      .catch(() => {
-        // non-blocking: fall back to the unfiltered instructor list
-      })
-      .finally(() => setFilteringInstructors(false));
-  }, [lessonDatesKey]);
 
-  // if the instructor picked earlier drops out once the dates narrow the
-  // list (e.g. a lesson date was added that lands on their approved
-  // vacation), clear the now-invalid selection instead of silently
-  // submitting it, and say why so it doesn't look like the field just
-  // emptied itself
+    // small delay so typing a time doesn't fire a request per keystroke;
+    // `cancelled` also drops a slower, older response that lands after a
+    // newer one
+    const timer = setTimeout(() => {
+      fetch(
+        `/api/admin/instructors/available-for-course?lessons=${encodeURIComponent(lessonSlotsKey)}`,
+      )
+        .then((res) => res.json())
+        .then((data) => {
+          if (!cancelled && data.success) {
+            setAvailableInstructors(data.instructors);
+          }
+        })
+        .catch(() => {
+          // non-blocking: fall back to the unfiltered instructor list
+        })
+        .finally(() => {
+          if (!cancelled) setFilteringInstructors(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [lessonSlotsKey]);
+
+  // if the instructor picked earlier drops out once the lessons narrow the
+  // list (e.g. a lesson was set on their vacation, or at a time they already
+  // teach), clear the now-invalid selection instead of silently submitting
+  // it, and say why so it doesn't look like the field just emptied itself
   useEffect(() => {
     if (!availableInstructors || !form.user_id) return;
     const stillAvailable = availableInstructors.some(
-      (i) => i.user_id === form.user_id,
+      (i) => String(i.user_id) === String(form.user_id),
     );
     if (!stillAvailable) {
       setForm((prev) => ({ ...prev, user_id: "" }));
       setErrors((prev) => ({
         ...prev,
         user_id:
-          "The previously selected instructor is unavailable for one of these lesson dates. Please choose another.",
+          "The previously selected instructor is not available for one of these lessons (time off or another lesson at the same time). Please choose another.",
       }));
     }
   }, [availableInstructors, form.user_id]);
 
   const displayedInstructors = availableInstructors ?? instructors;
-  const hasLessonDates = Boolean(lessonDatesKey);
+  const hasLessonDates = lessonSlots.length > 0;
 
   // ── Keep lesson rows in sync with Total Lessons ───────────────────────────
   // The number of lesson rows is no longer picked by hand with an "Add
@@ -497,8 +521,8 @@ function CourseCreateForm({ instructors = [], onCancel, onCreated }) {
                   ? "Checking availability…"
                   : displayedInstructors.length === 0
                     ? hasLessonDates
-                      ? "No instructors available for these lesson dates"
-                      : "Loading instructors…"
+                      ? "No instructors available for these lessons"
+                      : "No instructors available"
                     : "— Select an instructor —"}
               </option>
               {displayedInstructors.map((inst) => (
