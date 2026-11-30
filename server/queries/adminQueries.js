@@ -59,37 +59,68 @@ function getInstructors(cb) {
   );
 }
 
-// a function that gets an array of specific dates (the lesson dates entered
-// so far for a new course) and returns every instructor who does NOT have
-// an APPROVED constraint covering any one of those exact dates — used to
-// populate the instructor dropdown when creating a course. Deliberately
-// checks each lesson date rather than the course's whole start/end range: an
-// instructor's approved vacation only makes them unavailable for a course if
-// a lesson is actually scheduled inside it, not just because the vacation
-// happens to fall somewhere between the course's first and last day.
-function getInstructorsAvailableForDates(dates, cb) {
-  if (!dates || dates.length === 0) {
-    return getInstructors(cb);
-  }
-
+// a function that gets the lessons entered so far for a NEW course
+// ([{ lesson_date, start_time?, end_time? }]) and returns only the
+// instructors who would pass every instructor check POST /api/courses runs,
+// so the create-course dropdown never offers someone the server will refuse:
+//   - not blocked (a blocked instructor can't log in to teach)
+//   - no APPROVED constraint covering any of the lesson dates
+//     (same rule as validateInstructorAvoidsApprovedConstraints). Checked per
+//     lesson date, not the course's whole start/end range: a vacation only
+//     matters if a lesson actually falls inside it
+//   - not already teaching, as owner or substitute, a lesson in an active
+//     course that overlaps any lesson's date + time (same overlap rule as
+//     validateInstructorLessonConflict / hasLessonConflict, so back-to-back
+//     10:00-12:00 and 12:00-14:00 is fine). Only lessons that already have
+//     both times are checked for this
+// With no lessons at all, only the blocked filter applies.
+function getInstructorsAvailableForLessons(lessons, cb) {
   const conn = db.getConnection();
 
-  const dateConditions = dates
-    .map(() => "? BETWEEN DATE(ic.start_time) AND DATE(ic.end_time)")
-    .join(" OR ");
+  const conditions = [];
+  const params = [];
+
+  const dates = [...new Set(lessons.map((l) => l.lesson_date))];
+  if (dates.length > 0) {
+    conditions.push(`NOT EXISTS (
+         SELECT 1 FROM instructor_constraints ic
+         WHERE ic.user_id = u.user_id
+           AND ic.status = 'approved'
+           AND (${dates
+             .map(() => "? BETWEEN DATE(ic.start_time) AND DATE(ic.end_time)")
+             .join(" OR ")})
+       )`);
+    params.push(...dates);
+  }
+
+  const timed = lessons.filter((l) => l.start_time && l.end_time);
+  if (timed.length > 0) {
+    conditions.push(`NOT EXISTS (
+         SELECT 1
+         FROM lessons l
+         JOIN courses c ON c.course_id = l.course_id
+         WHERE c.is_active = 1
+           AND (c.user_id = u.user_id OR l.substitute_instructor_id = u.user_id)
+           AND (${timed
+             .map(
+               () =>
+                 "(l.lesson_date = ? AND l.start_time < ? AND l.end_time > ?)",
+             )
+             .join(" OR ")})
+       )`);
+    for (const l of timed) {
+      params.push(l.lesson_date, l.end_time, l.start_time);
+    }
+  }
 
   conn.query(
     `SELECT u.user_id, u.first_name, u.last_name
      FROM users u
      WHERE u.role = 'instructor'
-       AND NOT EXISTS (
-         SELECT 1 FROM instructor_constraints ic
-         WHERE ic.user_id = u.user_id
-           AND ic.status = 'approved'
-           AND (${dateConditions})
-       )
+       AND u.is_blocked = 0
+       ${conditions.map((c) => `AND ${c}`).join("\n       ")}
      ORDER BY u.first_name, u.last_name`,
-    dates,
+    params,
     cb,
   );
 }
@@ -600,13 +631,72 @@ function getActiveCoursesForUser(user_id, cb) {
   );
 }
 
+// a function that gets an instructor's user_id and returns the ACTIVE courses
+// they own that haven't finished yet (running now or still upcoming), each
+// with how many of its lessons are still ahead and how many students are
+// enrolled — what would be left without a teacher if this instructor lost
+// access to their account (used before blocking them)
+function getInstructorCommittedCourses(user_id, cb) {
+  const conn = db.getConnection();
+
+  conn.query(
+    `SELECT
+        c.course_id,
+        c.description,
+        c.level,
+        DATE_FORMAT(c.start_date, '%Y-%m-%d') AS start_date,
+        DATE_FORMAT(c.end_date,   '%Y-%m-%d') AS end_date,
+        (SELECT COUNT(*) FROM lessons l
+          WHERE l.course_id = c.course_id
+            AND l.lesson_date >= CURDATE()) AS upcoming_lessons,
+        (SELECT COUNT(*) FROM register r
+          WHERE r.course_id = c.course_id) AS enrolled
+     FROM courses c
+     WHERE c.user_id = ?
+       AND c.is_active = 1
+       AND c.end_date >= CURDATE()
+     ORDER BY c.start_date`,
+    [user_id],
+    cb,
+  );
+}
+
+// a function that gets an instructor's user_id and returns the upcoming
+// lessons (in active courses) they were assigned to cover as a SUBSTITUTE for
+// another instructor — these are teaching commitments too, even though the
+// course itself isn't theirs
+function getInstructorSubstituteLessons(user_id, cb) {
+  const conn = db.getConnection();
+
+  conn.query(
+    `SELECT
+        l.lesson_id,
+        l.lesson_number,
+        DATE_FORMAT(l.lesson_date, '%Y-%m-%d') AS lesson_date,
+        TIME_FORMAT(l.start_time, '%H:%i') AS start_time,
+        TIME_FORMAT(l.end_time, '%H:%i') AS end_time,
+        c.course_id,
+        c.description AS course_description
+     FROM lessons l
+     JOIN courses c ON c.course_id = l.course_id
+     WHERE l.substitute_instructor_id = ?
+       AND c.is_active = 1
+       AND l.lesson_date >= CURDATE()
+     ORDER BY l.lesson_date, l.start_time`,
+    [user_id],
+    cb,
+  );
+}
+
 module.exports = {
   getAllUsers,
+  getInstructorCommittedCourses,
+  getInstructorSubstituteLessons,
   getActiveCoursesForUser,
   updateUserRole,
   updateUserBlockedStatus,
   getInstructors,
-  getInstructorsAvailableForDates,
+  getInstructorsAvailableForLessons,
   getDashboardStats,
   getRecentCourses,
   getAllInstructorConstraints,

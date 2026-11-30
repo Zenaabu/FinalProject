@@ -1,61 +1,19 @@
 const express = require("express");
 const router = express.Router();
-const axios = require("axios");
 
+const weatherService = require("../services/weatherService");
 const { requireLogin } = require("../validations/authValidation");
 
-// GET weather + sea details
+// GET weather + sea details for the beach (the Open-Meteo calls themselves
+// live in services/weatherService.js)
 // url: /api/weather
 router.get("/", requireLogin, async (req, res) => {
   try {
-    const latitude = 32.794;
-    const longitude = 34.9896;
-
-    const weatherUrl =
-      `https://api.open-meteo.com/v1/forecast` +
-      `?latitude=${latitude}&longitude=${longitude}` +
-      `&current=temperature_2m,rain,wind_speed_10m` +
-      `&timezone=auto`;
-
-    const marineUrl =
-      `https://marine-api.open-meteo.com/v1/marine` +
-      `?latitude=${latitude}&longitude=${longitude}` +
-      `&hourly=wave_height` +
-      `&forecast_days=1` +
-      `&timezone=auto`;
-
-    const weatherRes = await axios.get(weatherUrl);
-    const weatherData = weatherRes.data;
-
-    let waveHeight = null;
-
-    try {
-      const marineRes = await axios.get(marineUrl);
-      const marineData = marineRes.data;
-
-      if (
-        marineData.hourly &&
-        marineData.hourly.wave_height &&
-        marineData.hourly.wave_height.length > 0
-      ) {
-        waveHeight = marineData.hourly.wave_height[0];
-      }
-    } catch (marineErr) {
-      console.log("Marine API failed:");
-      console.log(marineErr.config?.url);
-      console.log(marineErr.message);
-      console.log(marineErr.response?.data);
-    }
+    const weather = await weatherService.getBeachConditions();
 
     res.json({
       success: true,
-      weather: {
-        temperature: weatherData.current.temperature_2m,
-        isRaining: weatherData.current.rain > 0,
-        rainAmount: weatherData.current.rain,
-        windSpeed: weatherData.current.wind_speed_10m,
-        waveHeight: waveHeight,
-      },
+      weather,
     });
   } catch (err) {
     console.log("Weather API failed:");

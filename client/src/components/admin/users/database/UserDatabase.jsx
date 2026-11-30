@@ -2,7 +2,7 @@
 // Child view 1: master list of all registered users.
 // Manages local user state (role updates, block/unblock toggles).
 // Opens ChangeRoleModal or BlockUserModal based on which button is clicked.
-// Replace INITIAL_USERS with an API call when the backend is ready.
+// BlockUserModal warns before blocking an instructor who still teaches.
 // ──────────────────────────────────────────────────────────────────────────────
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -113,20 +113,29 @@ function UserDatabase({ autoFocusSearch = false }) {
       });
   }
 
-  /* Toggle Active ↔ Blocked: persist to DB then update local state */
-  function handleBlockToggle(userId) {
+  /* Toggle Active ↔ Blocked: persist to DB then update local state.
+     Returns a promise for BlockUserModal. When the server refuses to block an
+     instructor who still teaches (409 + requires_confirmation, e.g. a course
+     was assigned while the modal was open), the modal stays open and the
+     promise rejects with the API body so the modal can show the fresh list. */
+  function handleBlockToggle(userId, { confirmTeachingCommitments = false } = {}) {
     const target = users.find((u) => u.id === userId);
     const newBlocked = target?.status === "Active" ? 1 : 0;
 
-    fetch(`/api/admin/users/${userId}/block`, {
+    return fetch(`/api/admin/users/${userId}/block`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ is_blocked: newBlocked }),
+      body: JSON.stringify({
+        is_blocked: newBlocked,
+        confirm_teaching_commitments: confirmTeachingCommitments,
+      }),
     })
       .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
       .then(({ ok, body }) => {
-        if (!ok)
+        if (!ok) {
+          if (body.requires_confirmation) return Promise.reject(body);
           throw new Error(body.message || "Failed to update block status");
+        }
         setUsers((prev) =>
           prev.map((u) =>
             u.id === userId
@@ -137,6 +146,7 @@ function UserDatabase({ autoFocusSearch = false }) {
         closeModal();
       })
       .catch((e) => {
+        if (e?.requires_confirmation) throw e;
         setError(e.message);
         closeModal();
       });
