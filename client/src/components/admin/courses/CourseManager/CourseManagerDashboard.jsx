@@ -114,7 +114,10 @@ function CourseManagerDashboard({
       );
     }
 
-    return list;
+    // every tab: earliest start_date on top (the API sends newest first)
+    return [...list].sort((a, b) =>
+      String(a.start_date).localeCompare(String(b.start_date)),
+    );
   }, [courses, filter, appliedRange]);
 
   if (loading) {

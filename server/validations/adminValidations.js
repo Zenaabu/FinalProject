@@ -15,6 +15,7 @@ const {
   validateLessonNumber,
   isValidLessonDateOrder,
   isFutureLessonDate,
+  hasLessonStarted,
   areValidCourseUpdateFields,
   buildUpdatedCourse,
   validateCourseUpdateDates,
@@ -1065,13 +1066,13 @@ function validateRescheduledLessonAvoidsApprovedConstraint(req, res, next) {
   );
 }
 
-// a middleware that refuses to change a lesson that has already taken place,
-// because its attendance is already recorded
+// a middleware that refuses to change a lesson that has already started or
+// already taken place, because its attendance is being / already recorded
 function validateLessonNotAlreadyPassed(req, res, next) {
-  if (!isFutureLessonDate(req.lesson.lesson_date)) {
+  if (hasLessonStarted(req.lesson.lesson_date, req.lesson.start_time)) {
     return res.status(409).json({
       success: false,
-      message: "Cannot edit a lesson that has already taken place",
+      message: "Cannot edit a lesson that has already started or taken place",
     });
   }
 

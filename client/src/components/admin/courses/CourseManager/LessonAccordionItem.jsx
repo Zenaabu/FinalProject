@@ -65,6 +65,16 @@ function attendanceSummary(students) {
   return `${present} / ${roster.length} attended`;
 }
 
+// true once the lesson's start time has been reached — mirrors the server's
+// validateLessonNotAlreadyPassed, so a started/passed lesson can't be edited
+function hasLessonStarted(date, startTime) {
+  if (!date) return false;
+  const start = new Date(
+    `${String(date).slice(0, 10)}T${String(startTime || "00:00").slice(0, 8)}`,
+  );
+  return !Number.isNaN(start.getTime()) && start <= new Date();
+}
+
 function LessonAccordionItem({
   lesson,
   courseId,
@@ -86,6 +96,8 @@ function LessonAccordionItem({
     start_time: lesson.start_time ?? "",
     end_time: lesson.end_time ?? "",
   });
+
+  const isLocked = hasLessonStarted(lesson.date, lesson.start_time);
 
   const toggle = () => setIsExpanded((prev) => !prev);
 
@@ -246,9 +258,20 @@ function LessonAccordionItem({
         <button
           className={`${styles.btnEdit} ${isEditOpen ? styles.btnEditActive : ""}`}
           type="button"
-          aria-label="Edit lesson"
+          aria-label={
+            isLocked
+              ? "This lesson has already started and can no longer be edited"
+              : "Edit lesson"
+          }
+          title={
+            isLocked
+              ? "This lesson has already started and can no longer be edited"
+              : "Edit lesson"
+          }
+          disabled={isLocked}
           onClick={(e) => {
             e.stopPropagation();
+            if (isLocked) return;
             setIsEditOpen((prev) => !prev);
           }}
         >
@@ -257,7 +280,7 @@ function LessonAccordionItem({
       </div>
 
       {/* ── Inline edit form ───────────────────────────────────────── */}
-      {isEditOpen && (
+      {isEditOpen && !isLocked && (
         <div className={styles.editPanel}>
           <p className={styles.editTitle}>Edit Lesson Details</p>
 

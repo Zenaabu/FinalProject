@@ -1013,6 +1013,18 @@ function isFutureLessonDate(date) {
   return lessonDate >= today;
 }
 
+// a function that returns true once the lesson's start time has been reached
+// (a lesson that already started or already ended can no longer be edited)
+function hasLessonStarted(date, startTime) {
+  const datePart = String(date).slice(0, 10);
+  const timePart = String(startTime ?? "00:00").slice(0, 8);
+  const start = new Date(`${datePart}T${timePart}`);
+
+  if (Number.isNaN(start.getTime())) return !isFutureLessonDate(date);
+
+  return start <= new Date();
+}
+
 // a function that gets the fields of the course fields and return true
 // if they are valid and false if not
 function areValidCourseUpdateFields(fields) {
@@ -1162,6 +1174,7 @@ module.exports = {
   validateLessonNumber,
   isValidLessonDateOrder,
   isFutureLessonDate,
+  hasLessonStarted,
   areValidCourseUpdateFields,
   buildUpdatedCourse,
   validateCourseUpdateDates,
